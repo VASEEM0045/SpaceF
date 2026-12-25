@@ -89,14 +89,43 @@ jobs:
           # Strip any stale signature metadata before applying ldid entitlements
           rm -rf Payload/SpaceF.app/_CodeSignature Payload/SpaceF.app/embedded.mobileprovision
 
-          # Fake-sign main executable with TrollStore 2 unsandboxed entitlements
-          ldid -SSpaceF/SpaceF.entitlements Payload/SpaceF.app/SpaceF
+          # Verify app icon asset catalog compiled into bundle
+          ls -la Payload/SpaceF.app/
 
-          # Verify entitlements are embedded properly
-          ENTITLEMENTS_DUMP="$(ldid -e Payload/SpaceF.app/SpaceF)"
+          # Normalize entitlements plist to clean XML1 (LF) and embed with ldid
+          plutil -convert xml1 -o /tmp/SpaceF.entitlements SpaceF/SpaceF.entitlements
+          cat /tmp/SpaceF.entitlements
+
+          # Fake-sign main executable with TrollStore 2 unsandboxed entitlements
+          ldid -S/tmp/SpaceF.entitlements Payload/SpaceF.app/SpaceF
+
+          echo "=== ldid -e dump ==="
+          ENTITLEMENTS_DUMP="$(ldid -e Payload/SpaceF.app/SpaceF || true)"
           echo "$ENTITLEMENTS_DUMP"
-          echo "$ENTITLEMENTS_DUMP" | grep -q "com.apple.private.security.no-sandbox"
-          echo "$ENTITLEMENTS_DUMP" | grep -q "platform-application"
+
+          echo "=== codesign entitlements dump ==="
+          CODESIGN_DUMP="$(codesign -d --entitlements - Payload/SpaceF.app/SpaceF 2>&1 || true)"
+          echo "$CODESIGN_DUMP"
+
+          if ! echo "$ENTITLEMENTS_DUMP" | grep -q "com.apple.private.security.no-sandbox"; then
+            echo "ldid -e did not show entitlements; applying ad-hoc codesign with entitlements as fallback check"
+            codesign --force --sign - --entitlements /tmp/SpaceF.entitlements Payload/SpaceF.app/SpaceF
+            ENTITLEMENTS_DUMP="$(ldid -e Payload/SpaceF.app/SpaceF || true)"
+            echo "=== ldid -e after codesign ==="
+            echo "$ENTITLEMENTS_DUMP"
+            echo "=== codesign -d after codesign ==="
+            CODESIGN_DUMP="$(codesign -d --entitlements :- Payload/SpaceF.app/SpaceF 2>&1 || true)"
+            echo "$CODESIGN_DUMP"
+          fi
+
+          # Verify required TrollStore 2 entitlements are embedded
+          COMBINED_DUMP="${ENTITLEMENTS_DUMP}"$'\n'"${CODESIGN_DUMP}"
+          echo "$COMBINED_DUMP" | grep -q "com.apple.private.security.no-sandbox"
+          echo "$COMBINED_DUMP" | grep -q "com.apple.private.security.no-container"
+          echo "$COMBINED_DUMP" | grep -q "com.apple.private.security.storage.AppDataContainers"
+          echo "$COMBINED_DUMP" | grep -q "com.apple.private.security.container-required"
+          echo "$COMBINED_DUMP" | grep -q "platform-application"
+          echo "$COMBINED_DUMP" | grep -q "com.apple.private.persona-mgmt"
 
           # Package Payload into unsigned IPA for TrollStore 2 sideloading
           zip -qr SpaceF-TrollStore.ipa Payload

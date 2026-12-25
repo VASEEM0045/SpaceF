@@ -15,6 +15,7 @@ settings:
     TARGETED_DEVICE_FAMILY: "1"
     ARCHS: arm64
     ONLY_ACTIVE_ARCH: NO
+    ALWAYS_SEARCH_USER_PATHS: NO
     IPHONEOS_DEPLOYMENT_TARGET: "17.0"
     ENABLE_BITCODE: NO
     SWIFT_STRICT_CONCURRENCY: minimal
@@ -34,9 +35,6 @@ targets:
         excludes:
           - "Info.plist"
           - "SpaceF.entitlements"
-          - "Resources/**"
-    resources:
-      - path: SpaceF/Resources/Assets.xcassets
     info:
       path: SpaceF/Info.plist
     entitlements:
