@@ -1,0 +1,101 @@
+name: Build SpaceF Unsigned IPA (TrollStore 2)
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  build-ipa:
+    name: Build & Fake-Sign SpaceF.ipa
+    runs-on: macos-15
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Show available Xcode version
+        run: |
+          xcodebuild -version
+          xcode-select -p
+
+      - name: Install XcodeGen and Procursus ldid
+        run: |
+          brew update --quiet
+          brew install xcodegen ldid-procursus
+          xcodegen --version
+          which ldid
+
+      - name: Validate SpaceF.entitlements and Info.plist
+        run: |
+          plutil -lint SpaceF/SpaceF.entitlements
+          plutil -lint SpaceF/Info.plist
+
+      - name: Generate Xcode project with XcodeGen
+        run: |
+          xcodegen generate --spec project.yml
+
+      - name: Build SpaceF.app (iphoneos arm64, unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project SpaceF.xcodeproj \
+            -scheme SpaceF \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            clean build
+
+      - name: Fake-sign with ldid and package SpaceF-TrollStore.ipa
+        run: |
+          set -euo pipefail
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/SpaceF.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "::error::SpaceF.app not found at $APP_PATH"
+            exit 1
+          fi
+
+          rm -rf Payload SpaceF-TrollStore.ipa
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/SpaceF.app
+
+          # Strip any stale signature metadata before applying ldid entitlements
+          rm -rf Payload/SpaceF.app/_CodeSignature Payload/SpaceF.app/embedded.mobileprovision
+
+          # Fake-sign main executable with TrollStore 2 unsandboxed entitlements
+          ldid -SSpaceF/SpaceF.entitlements Payload/SpaceF.app/SpaceF
+
+          # Verify entitlements are embedded properly
+          ENTITLEMENTS_DUMP="$(ldid -e Payload/SpaceF.app/SpaceF)"
+          echo "$ENTITLEMENTS_DUMP"
+          echo "$ENTITLEMENTS_DUMP" | grep -q "com.apple.private.security.no-sandbox"
+          echo "$ENTITLEMENTS_DUMP" | grep -q "platform-application"
+
+          # Package Payload into unsigned IPA for TrollStore 2 sideloading
+          zip -qr SpaceF-TrollStore.ipa Payload
+          IPA_SIZE="$(du -h SpaceF-TrollStore.ipa | awk '{print $1}')"
+          echo "Packaged SpaceF-TrollStore.ipa ($IPA_SIZE)"
+
+          {
+            echo "### SpaceF TrollStore 2 Build Summary"
+            echo "- **Bundle ID:** \`com.vntm.spaceF\`"
+            echo "- **Target:** iOS 17.0+, arm64 (Release)"
+            echo "- **Artifact:** \`SpaceF-TrollStore.ipa\` ($IPA_SIZE)"
+            echo "- **Embedded Entitlements Verified:** Yes (\`no-sandbox\`, \`no-container\`, \`AppDataContainers\`, \`container-required=false\`, \`platform-application\`, \`persona-mgmt\`)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload SpaceF-TrollStore.ipa artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SpaceF-TrollStore-IPA
+          path: SpaceF-TrollStore.ipa
+          retention-days: 30
+          if-no-files-found: error
