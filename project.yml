@@ -35,10 +35,6 @@ targets:
         excludes:
           - "Info.plist"
           - "SpaceF.entitlements"
-    info:
-      path: SpaceF/Info.plist
-    entitlements:
-      path: SpaceF/SpaceF.entitlements
     settings:
       base:
         PRODUCT_NAME: SpaceF
