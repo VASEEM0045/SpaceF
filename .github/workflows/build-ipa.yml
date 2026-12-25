@@ -9,7 +9,7 @@ on:
 jobs:
   build-ipa:
     name: Build & Fake-Sign SpaceF.ipa
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 20
 
     steps:
@@ -21,12 +21,31 @@ jobs:
           xcodebuild -version
           xcode-select -p
 
-      - name: Install XcodeGen and Procursus ldid
+      - name: Install XcodeGen and Procursus ldid (fast direct download)
         run: |
-          brew update --quiet
-          brew install xcodegen ldid-procursus
-          xcodegen --version
-          which ldid
+          set -euo pipefail
+          mkdir -p "$HOME/.local/bin"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+          # XcodeGen (universal binary)
+          curl -fsSL -o /tmp/xcodegen.zip "https://github.com/yonaskolb/XcodeGen/releases/download/2.49.0/xcodegen.zip"
+          rm -rf /tmp/xcodegen-dist
+          unzip -q /tmp/xcodegen.zip -d /tmp/xcodegen-dist
+          cp /tmp/xcodegen-dist/xcodegen/bin/xcodegen "$HOME/.local/bin/xcodegen"
+          chmod +x "$HOME/.local/bin/xcodegen"
+
+          # Procursus ldid (arch-aware)
+          ARCH="$(uname -m)"
+          if [ "$ARCH" = "arm64" ]; then
+            LDID_URL="https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/ldid_macosx_arm64"
+          else
+            LDID_URL="https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/ldid_macosx_x86_64"
+          fi
+          curl -fsSL -o "$HOME/.local/bin/ldid" "$LDID_URL"
+          chmod +x "$HOME/.local/bin/ldid"
+
+          "$HOME/.local/bin/xcodegen" --version
+          "$HOME/.local/bin/ldid" 2>&1 | head -n 2 || true
 
       - name: Validate SpaceF.entitlements and Info.plist
         run: |
